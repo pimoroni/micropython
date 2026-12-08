@@ -23,7 +23,7 @@
  *
  */
 #include "tusb.h"
-#if CFG_TUD_MSC
+#if CFG_TUD_MSC && !MICROPY_HW_USB_MSC_EXTERNAL
 #include "mpconfigboard.h"
 #include "hardware/flash.h"
 #include "hardware/sync.h"

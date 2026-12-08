@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
         #endif
 
         // Execute _boot.py to set up the filesystem.
-        #if MICROPY_VFS_FAT && MICROPY_HW_USB_MSC
+        #if MICROPY_VFS_FAT && MICROPY_HW_USB_MSC && !MICROPY_HW_USB_MSC_EXTERNAL
         pyexec_frozen_module("_boot_fat.py", false);
         #else
         pyexec_frozen_module("_boot.py", false);

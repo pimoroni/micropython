@@ -808,6 +808,10 @@ typedef uint64_t mp_uint_t;
 #define MICROPY_GC_HOOK_LOOP(i)
 #endif
 
+#ifndef MICROPY_GC_ALLOC_COUNTERS
+#define MICROPY_GC_ALLOC_COUNTERS (0)
+#endif
+
 // Whether to provide m_tracked_calloc, m_tracked_free functions
 #ifndef MICROPY_TRACKED_ALLOC
 #define MICROPY_TRACKED_ALLOC (0)

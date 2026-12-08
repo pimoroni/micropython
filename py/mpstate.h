@@ -123,6 +123,22 @@ typedef struct _mp_state_mem_area_t {
     size_t gc_last_used_block; // The block ID of the highest block allocated in the area
 } mp_state_mem_area_t;
 
+#if MICROPY_GC_ALLOC_COUNTERS
+typedef struct _mp_gc_counters_t {
+    size_t allocs;
+    size_t alloc_blocks;
+    size_t alloc_failures;
+    size_t frees;
+    size_t free_blocks;
+    size_t reallocs;
+    size_t collections;
+    size_t swept;
+    uint32_t collect_us;
+    uint32_t collect_us_max;
+    uint32_t collect_start_us;
+} mp_gc_counters_t;
+#endif
+
 // This structure hold information about the memory allocation system.
 typedef struct _mp_state_mem_t {
     #if MICROPY_MEM_STATS
@@ -160,6 +176,10 @@ typedef struct _mp_state_mem_t {
 
     #if MICROPY_PY_GC_COLLECT_RETVAL
     size_t gc_collected;
+    #endif
+
+    #if MICROPY_GC_ALLOC_COUNTERS
+    mp_gc_counters_t gc_counters;
     #endif
 
     #if MICROPY_PY_THREAD && !MICROPY_PY_THREAD_GIL

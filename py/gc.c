@@ -33,6 +33,13 @@
 #include "py/parse.h"
 #include "py/runtime.h"
 
+#if MICROPY_GC_ALLOC_COUNTERS
+#include "py/mphal.h"
+#define GC_COUNT(field, amount) (MP_STATE_MEM(gc_counters).field += (amount))
+#else
+#define GC_COUNT(field, amount)
+#endif
+
 #if MICROPY_DEBUG_VALGRIND
 #include <valgrind/memcheck.h>
 #endif
@@ -328,6 +335,9 @@ void gc_init(void *start, void *end) {
 
     // allow auto collection
     MP_STATE_MEM(gc_auto_collect_enabled) = 1;
+    #if MICROPY_GC_ALLOC_COUNTERS
+    memset(&MP_STATE_MEM(gc_counters), 0, sizeof(MP_STATE_MEM(gc_counters)));
+    #endif
 
     #if MICROPY_GC_ALLOC_THRESHOLD
     // by default, maxuint for gc threshold, effectively turning gc-by-threshold off
@@ -579,6 +589,9 @@ static void gc_collect_start_common(void) {
     assert((MP_STATE_THREAD(gc_lock_depth) & GC_COLLECT_FLAG) == 0);
     MP_STATE_THREAD(gc_lock_depth) |= GC_COLLECT_FLAG;
     MP_STATE_MEM(gc_stack_overflow) = 0;
+    #if MICROPY_GC_ALLOC_COUNTERS
+    MP_STATE_MEM(gc_counters).collect_start_us = mp_hal_ticks_us();
+    #endif
 }
 
 void gc_collect_root(void **ptrs, size_t len) {
@@ -711,6 +724,13 @@ void gc_collect_end(void) {
         area->gc_last_free_atb_index = 0;
     }
     MP_STATE_THREAD(gc_lock_depth) &= ~GC_COLLECT_FLAG;
+    #if MICROPY_GC_ALLOC_COUNTERS
+    mp_gc_counters_t *counters = &MP_STATE_MEM(gc_counters);
+    uint32_t collect_us = mp_hal_ticks_us() - counters->collect_start_us;
+    counters->collections += 1;
+    counters->collect_us += collect_us;
+    counters->collect_us_max = MAX(counters->collect_us_max, collect_us);
+    #endif
     GC_EXIT();
     #if MICROPY_PY_WEAKREF
     gc_weakref_sweep();
@@ -870,6 +890,7 @@ static void gc_sweep_free_blocks(void) {
                     case AT_HEAD:
                         free_tail = 1;
                         new_w &= ~((gc_word_t)AT_HEAD << sh);
+                        GC_COUNT(swept, 1);
                         #if MICROPY_PY_GC_COLLECT_RETVAL
                         MP_STATE_MEM(gc_collected)++;
                         #endif
@@ -1213,6 +1234,7 @@ void *gc_alloc(size_t n_bytes, unsigned int alloc_flags) {
         #endif
         GC_EXIT();
         if (collected) {
+            GC_COUNT(alloc_failures, 1);
             return NULL;
         }
         DEBUG_printf("gc_alloc(" UINT_FMT "): no free mem, triggering GC\n", n_bytes);
@@ -1268,6 +1290,8 @@ found:
     #if MICROPY_GC_ALLOC_THRESHOLD
     MP_STATE_MEM(gc_alloc_amount) += n_blocks;
     #endif
+    GC_COUNT(allocs, 1);
+    GC_COUNT(alloc_blocks, n_blocks);
 
     #if MICROPY_ENABLE_FINALISER
     if (has_finaliser) {
@@ -1368,10 +1392,15 @@ void gc_free(void *ptr) {
     }
 
     // free head and all of its tail blocks
+    #if MICROPY_GC_ALLOC_COUNTERS
+    size_t first_block = block;
+    #endif
     do {
         ATB_ANY_TO_FREE(area, block);
         block += 1;
     } while (ATB_GET_KIND(area, block) == AT_TAIL);
+    GC_COUNT(frees, 1);
+    GC_COUNT(free_blocks, block - first_block);
 
     GC_EXIT();
 
@@ -1457,6 +1486,7 @@ void *gc_realloc(void *ptr_in, size_t n_bytes, bool allow_move) {
         return NULL;
     }
 
+    GC_COUNT(reallocs, 1);
     void *ptr = ptr_in;
 
     GC_ENTER();

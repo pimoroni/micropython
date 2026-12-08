@@ -5,3 +5,5 @@ FROZEN_MANIFEST ?= $(BOARD_DIR)/manifest_512kiB.py
 
 # Configure mpconfigboard.h.
 CFLAGS += -DMICROPY_ESP8266_512K
+
+CSUPEROPT = -Os

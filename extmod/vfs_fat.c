@@ -405,8 +405,10 @@ static mp_obj_t vfs_fat_mount(mp_obj_t self_in, mp_obj_t readonly, mp_obj_t mkfs
 static MP_DEFINE_CONST_FUN_OBJ_3(vfs_fat_mount_obj, vfs_fat_mount);
 
 static mp_obj_t vfs_fat_umount(mp_obj_t self_in) {
-    (void)self_in;
-    // keep the FAT filesystem mounted internally so the VFS methods can still be used
+    fs_user_mount_t *self = MP_OBJ_TO_PTR(self_in);
+    // Invalidate files opened before now. FatFs remounts on next use so the VFS
+    // methods still work. f_umount isn't used as it deletes the sync object.
+    self->fatfs.fs_type = 0;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(fat_vfs_umount_obj, vfs_fat_umount);

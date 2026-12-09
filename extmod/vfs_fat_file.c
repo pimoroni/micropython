@@ -61,6 +61,7 @@ const byte fresult_to_errno_table[20] = {
 
 typedef struct _pyb_file_obj_t {
     mp_obj_base_t base;
+    fs_user_mount_t *vfs; // keeps the VFS alive, fp.obj.fs only points inside it
     FIL fp;
 } pyb_file_obj_t;
 
@@ -133,6 +134,8 @@ static mp_uint_t file_obj_ioctl(mp_obj_t o_in, mp_uint_t request, uintptr_t arg,
         // if fs==NULL then the file is closed and in that case this method is a no-op
         if (self->fp.obj.fs != NULL) {
             FRESULT res = f_close(&self->fp);
+            // Mark closed even on failure, so the finaliser doesn't retry the close
+            self->fp.obj.fs = NULL;
             if (res != FR_OK) {
                 mp_vfs_blockdev_raise_deferred();
                 *errcode = fresult_to_errno_table[res];
@@ -232,6 +235,7 @@ static mp_obj_t fat_vfs_open(mp_obj_t self_in, mp_obj_t path_in, mp_obj_t mode_i
     }
 
     pyb_file_obj_t *o = mp_obj_malloc_with_finaliser(pyb_file_obj_t, type);
+    o->vfs = self;
 
     const char *fname = mp_obj_str_get_str(path_in);
     FRESULT res = f_open(&self->fatfs, &o->fp, fname, mode);

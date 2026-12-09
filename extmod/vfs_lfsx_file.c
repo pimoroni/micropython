@@ -116,7 +116,7 @@ mp_obj_t MP_VFS_LFSx(file_open)(mp_obj_t self_in, mp_obj_t path_in, mp_obj_t mod
     int ret = LFSx_API(file_opencfg)(&self->lfs, &o->file, path, flags, &o->cfg);
     if (ret < 0) {
         o->vfs = NULL;
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
 
     return MP_OBJ_FROM_PTR(o);
@@ -127,6 +127,7 @@ static mp_uint_t MP_VFS_LFSx(file_read)(mp_obj_t self_in, void *buf, mp_uint_t s
     MP_VFS_LFSx(check_open)(self);
     LFSx_API(ssize_t) sz = LFSx_API(file_read)(&self->vfs->lfs, &self->file, buf, size);
     if (sz < 0) {
+        mp_vfs_blockdev_raise_deferred();
         *errcode = -sz;
         return MP_STREAM_ERROR;
     }
@@ -143,6 +144,7 @@ static mp_uint_t MP_VFS_LFSx(file_write)(mp_obj_t self_in, const void *buf, mp_u
     #endif
     LFSx_API(ssize_t) sz = LFSx_API(file_write)(&self->vfs->lfs, &self->file, buf, size);
     if (sz < 0) {
+        mp_vfs_blockdev_raise_deferred();
         *errcode = -sz;
         return MP_STREAM_ERROR;
     }
@@ -157,6 +159,7 @@ static mp_uint_t MP_VFS_LFSx(file_ioctl)(mp_obj_t self_in, mp_uint_t request, ui
         struct mp_stream_seek_t *s = (struct mp_stream_seek_t *)(uintptr_t)arg;
         int res = LFSx_API(file_seek)(&self->vfs->lfs, &self->file, s->offset, s->whence);
         if (res < 0) {
+            mp_vfs_blockdev_raise_deferred();
             *errcode = -res;
             return MP_STREAM_ERROR;
         }
@@ -171,6 +174,7 @@ static mp_uint_t MP_VFS_LFSx(file_ioctl)(mp_obj_t self_in, mp_uint_t request, ui
         MP_VFS_LFSx(check_open)(self);
         int res = LFSx_API(file_sync)(&self->vfs->lfs, &self->file);
         if (res < 0) {
+            mp_vfs_blockdev_raise_deferred();
             *errcode = -res;
             return MP_STREAM_ERROR;
         }
@@ -182,6 +186,7 @@ static mp_uint_t MP_VFS_LFSx(file_ioctl)(mp_obj_t self_in, mp_uint_t request, ui
         int res = LFSx_API(file_close)(&self->vfs->lfs, &self->file);
         self->vfs = NULL; // indicate a closed file
         if (res < 0) {
+            mp_vfs_blockdev_raise_deferred();
             *errcode = -res;
             return MP_STREAM_ERROR;
         }

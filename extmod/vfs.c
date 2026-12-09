@@ -174,6 +174,8 @@ static mp_obj_t mp_vfs_autodetect(mp_obj_t bdev_obj) {
         uint8_t buf[44];
         for (size_t block_num = 0; block_num <= 1; ++block_num) {
             if (mp_vfs_blockdev_read_ext(&blockdev, block_num, 8, sizeof(buf), buf) != 0) {
+                // Let the handler below discard an exception raised by the probe
+                mp_vfs_blockdev_raise_deferred();
                 continue;
             }
             #if MICROPY_VFS_LFS1

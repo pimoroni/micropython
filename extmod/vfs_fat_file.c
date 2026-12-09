@@ -74,6 +74,7 @@ static mp_uint_t file_obj_read(mp_obj_t self_in, void *buf, mp_uint_t size, int 
     UINT sz_out;
     FRESULT res = f_read(&self->fp, buf, size, &sz_out);
     if (res != FR_OK) {
+        mp_vfs_blockdev_raise_deferred();
         *errcode = fresult_to_errno_table[res];
         return MP_STREAM_ERROR;
     }
@@ -85,6 +86,7 @@ static mp_uint_t file_obj_write(mp_obj_t self_in, const void *buf, mp_uint_t siz
     UINT sz_out;
     FRESULT res = f_write(&self->fp, buf, size, &sz_out);
     if (res != FR_OK) {
+        mp_vfs_blockdev_raise_deferred();
         *errcode = fresult_to_errno_table[res];
         return MP_STREAM_ERROR;
     }
@@ -132,6 +134,7 @@ static mp_uint_t file_obj_ioctl(mp_obj_t o_in, mp_uint_t request, uintptr_t arg,
         if (self->fp.obj.fs != NULL) {
             FRESULT res = f_close(&self->fp);
             if (res != FR_OK) {
+                mp_vfs_blockdev_raise_deferred();
                 *errcode = fresult_to_errno_table[res];
                 return MP_STREAM_ERROR;
             }
@@ -234,7 +237,7 @@ static mp_obj_t fat_vfs_open(mp_obj_t self_in, mp_obj_t path_in, mp_obj_t mode_i
     FRESULT res = f_open(&self->fatfs, &o->fp, fname, mode);
     if (res != FR_OK) {
         m_del_obj(pyb_file_obj_t, o);
-        mp_raise_OSError(fresult_to_errno_table[res]);
+        mp_vfs_blockdev_raise_OSError(fresult_to_errno_table[res]);
     }
 
     // for 'a' mode, we must begin at the end of the file

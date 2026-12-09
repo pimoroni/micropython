@@ -85,6 +85,7 @@ static void MP_VFS_LFSx(init_config)(MP_OBJ_VFS_LFSx * self, mp_obj_t bdev, size
     MP_VFS_LFSx(dev_ioctl)(config, MP_BLOCKDEV_IOCTL_INIT, 1, false); // initialise block device
     int bs = MP_VFS_LFSx(dev_ioctl)(config, MP_BLOCKDEV_IOCTL_BLOCK_SIZE, 0, true); // get block size
     int bc = MP_VFS_LFSx(dev_ioctl)(config, MP_BLOCKDEV_IOCTL_BLOCK_COUNT, 0, true); // get block count
+    mp_vfs_blockdev_raise_deferred();
     self->blockdev.block_size = bs;
 
     config->read_size = read_size;
@@ -141,7 +142,7 @@ static mp_obj_t MP_VFS_LFSx(make_new)(const mp_obj_type_t * type, size_t n_args,
         args[LFS_MAKE_ARG_readsize].u_int, args[LFS_MAKE_ARG_progsize].u_int, args[LFS_MAKE_ARG_lookahead].u_int);
     int ret = LFSx_API(mount)(&self->lfs, &self->config);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return MP_OBJ_FROM_PTR(self);
 }
@@ -155,7 +156,7 @@ static mp_obj_t MP_VFS_LFSx(mkfs)(size_t n_args, const mp_obj_t *pos_args, mp_ma
         args[LFS_MAKE_ARG_readsize].u_int, args[LFS_MAKE_ARG_progsize].u_int, args[LFS_MAKE_ARG_lookahead].u_int);
     int ret = LFSx_API(format)(&self.lfs, &self.config);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return mp_const_none;
 }
@@ -237,7 +238,7 @@ static mp_obj_t MP_VFS_LFSx(ilistdir_func)(size_t n_args, const mp_obj_t *args) 
     iter->is_str = is_str_type;
     int ret = LFSx_API(dir_open)(&self->lfs, &iter->dir, path);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     iter->vfs = self;
     return MP_OBJ_FROM_PTR(iter);
@@ -249,7 +250,7 @@ static mp_obj_t MP_VFS_LFSx(remove)(mp_obj_t self_in, mp_obj_t path_in) {
     const char *path = MP_VFS_LFSx(make_path)(self, path_in);
     int ret = LFSx_API(remove)(&self->lfs, path);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return mp_const_none;
 }
@@ -260,7 +261,7 @@ static mp_obj_t MP_VFS_LFSx(rmdir)(mp_obj_t self_in, mp_obj_t path_in) {
     const char *path = MP_VFS_LFSx(make_path)(self, path_in);
     int ret = LFSx_API(remove)(&self->lfs, path);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return mp_const_none;
 }
@@ -279,7 +280,7 @@ static mp_obj_t MP_VFS_LFSx(rename)(mp_obj_t self_in, mp_obj_t path_old_in, mp_o
     int ret = LFSx_API(rename)(&self->lfs, path_old, vstr_null_terminated_str(&path_new));
     vstr_clear(&path_new);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return mp_const_none;
 }
@@ -290,7 +291,7 @@ static mp_obj_t MP_VFS_LFSx(mkdir)(mp_obj_t self_in, mp_obj_t path_o) {
     const char *path = MP_VFS_LFSx(make_path)(self, path_o);
     int ret = LFSx_API(mkdir)(&self->lfs, path);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
     return mp_const_none;
 }
@@ -381,7 +382,7 @@ static mp_obj_t MP_VFS_LFSx(stat)(mp_obj_t self_in, mp_obj_t path_in) {
     struct LFSx_API (info) info;
     int ret = LFSx_API(stat)(&self->lfs, path, &info);
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
 
     mp_timestamp_t mtime = 0;
@@ -431,7 +432,7 @@ static mp_obj_t MP_VFS_LFSx(statvfs)(mp_obj_t self_in, mp_obj_t path_in) {
     int ret = LFSx_API(fs_traverse)(&self->lfs, LFSx_API(traverse_cb), &n_used_blocks);
     #endif
     if (ret < 0) {
-        mp_raise_OSError(-ret);
+        mp_vfs_blockdev_raise_OSError(-ret);
     }
 
     mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(10, NULL));

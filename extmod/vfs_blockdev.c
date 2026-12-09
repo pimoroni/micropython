@@ -46,6 +46,31 @@ void mp_vfs_blockdev_init(mp_vfs_blockdev_t *self, mp_obj_t bdev) {
     }
 }
 
+// Hold an exception raised by the block device until the filesystem has finished
+// the operation, so it can handle the failure as an error code and keep its state
+// consistent. The filesystem error paths raise it, otherwise the VM does.
+static void mp_vfs_blockdev_defer_exception(mp_obj_t exc) {
+    if (MP_STATE_THREAD(mp_pending_exception) == MP_OBJ_NULL) {
+        MP_STATE_THREAD(mp_pending_exception) = exc;
+        #if MICROPY_ENABLE_SCHEDULER && !MICROPY_PY_THREAD
+        if (MP_STATE_VM(sched_state) == MP_SCHED_IDLE) {
+            MP_STATE_VM(sched_state) = MP_SCHED_PENDING;
+        }
+        #endif
+    }
+}
+
+void mp_vfs_blockdev_raise_deferred(void) {
+    if (MP_STATE_THREAD(mp_pending_exception) != MP_OBJ_NULL) {
+        mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
+    }
+}
+
+MP_NORETURN void mp_vfs_blockdev_raise_OSError(int errno_) {
+    mp_vfs_blockdev_raise_deferred();
+    mp_raise_OSError(errno_);
+}
+
 // Helper function to minimise code size of read/write functions
 // note the n_args argument is moved to the end for further code size reduction (args keep same position in caller and callee).
 static int mp_vfs_blockdev_call_rw(mp_obj_t *args, size_t block_num, size_t block_off, size_t len, void *buf, size_t n_args) {
@@ -57,18 +82,28 @@ static int mp_vfs_blockdev_call_rw(mp_obj_t *args, size_t block_num, size_t bloc
     args[2] = MP_OBJ_NEW_SMALL_INT(block_num);
     args[3] = MP_OBJ_FROM_PTR(&ar);
     args[4] = MP_OBJ_NEW_SMALL_INT(block_off); // ignored for n_args == 2
-    mp_obj_t ret = mp_call_method_n_kw(n_args, 0, args);
 
-    if (ret == mp_const_none) {
-        return 0;
-    } else {
-        // Block device functions are expected to return 0 on success
-        // and negative integer on errors. Check for positive integer
-        // results as some callers (i.e. littlefs) will produce corrupt
-        // results from these.
-        int i = mp_obj_get_int(ret);
+    // Fail any further calls until the deferred exception is raised
+    if (MP_STATE_THREAD(mp_pending_exception) != MP_OBJ_NULL) {
+        return -MP_EIO;
+    }
+
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t ret = mp_call_method_n_kw(n_args, 0, args);
+        int i = 0;
+        if (ret != mp_const_none) {
+            // Block device functions are expected to return 0 on success
+            // and negative integer on errors. Check for positive integer
+            // results as some callers (i.e. littlefs) will produce corrupt
+            // results from these.
+            i = mp_obj_get_int(ret);
+        }
+        nlr_pop();
         return i > 0 ? (-MP_EINVAL) : i;
     }
+    mp_vfs_blockdev_defer_exception(MP_OBJ_FROM_PTR(nlr.ret_val));
+    return -MP_EIO;
 }
 
 int mp_vfs_blockdev_read(mp_vfs_blockdev_t *self, size_t block_num, size_t num_blocks, uint8_t *buf) {
@@ -110,7 +145,7 @@ int mp_vfs_blockdev_write_ext(mp_vfs_blockdev_t *self, size_t block_num, size_t 
     return mp_vfs_blockdev_call_rw(self->writeblocks, block_num, block_off, len, (void *)buf, 3);
 }
 
-mp_obj_t mp_vfs_blockdev_ioctl(mp_vfs_blockdev_t *self, uintptr_t cmd, uintptr_t arg) {
+static mp_obj_t mp_vfs_blockdev_call_ioctl(mp_vfs_blockdev_t *self, uintptr_t cmd, uintptr_t arg) {
     if (self->flags & MP_BLOCKDEV_FLAG_HAVE_IOCTL) {
         // New protocol with ioctl
         self->u.ioctl[2] = MP_OBJ_NEW_SMALL_INT(cmd);
@@ -138,6 +173,21 @@ mp_obj_t mp_vfs_blockdev_ioctl(mp_vfs_blockdev_t *self, uintptr_t cmd, uintptr_t
         }
         return mp_const_none;
     }
+}
+
+mp_obj_t mp_vfs_blockdev_ioctl(mp_vfs_blockdev_t *self, uintptr_t cmd, uintptr_t arg) {
+    if (MP_STATE_THREAD(mp_pending_exception) != MP_OBJ_NULL) {
+        return MP_OBJ_NEW_SMALL_INT(-MP_EIO);
+    }
+
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t ret = mp_vfs_blockdev_call_ioctl(self, cmd, arg);
+        nlr_pop();
+        return ret;
+    }
+    mp_vfs_blockdev_defer_exception(MP_OBJ_FROM_PTR(nlr.ret_val));
+    return MP_OBJ_NEW_SMALL_INT(-MP_EIO);
 }
 
 #endif // MICROPY_VFS

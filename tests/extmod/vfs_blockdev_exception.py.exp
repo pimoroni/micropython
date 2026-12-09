@@ -1,0 +1,24 @@
+VfsFat
+write OSError ('device failed',)
+a intact True
+write KeyboardInterrupt ()
+a intact True
+write ValueError ('bad value',)
+a intact True
+VfsLfs2
+write OSError ('device failed',)
+a intact True
+write KeyboardInterrupt ()
+a intact True
+write ValueError ('bad value',)
+a intact True
+VfsFat OSError
+stat OSError ('read failed',)
+['a', 'b', 'sub']
+VfsFat KeyboardInterrupt
+stat KeyboardInterrupt ()
+['a', 'b', 'sub']
+VfsFat
+['c']
+write after umount True
+close after umount True

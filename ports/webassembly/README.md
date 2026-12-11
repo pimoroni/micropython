@@ -83,6 +83,13 @@ The port has three variants, selected with `VARIANT=`:
   control returns to JS. Code that suspends for a long time while
   allocating should keep that in mind.
 
+  Code run with `runPythonAsync()` (or the async REPL) that runs for
+  more than 16ms also yields to the event loop every 16ms, so a
+  long-running loop does not block timers, input or rendering. `runPython()` stays
+  synchronous and does not yield. The garbage collector still only
+  runs once control returns to JS, so a loop that never returns keeps
+  growing the heap.
+
 Running with Node.js
 --------------------
 

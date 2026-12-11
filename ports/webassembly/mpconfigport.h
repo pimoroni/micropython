@@ -40,6 +40,18 @@
 #define MICROPY_JSPI (0)
 #endif
 
+// Whether long-running Python periodically suspends to the JS event
+// loop, so timers, input and rendering keep running.  Requires
+// MICROPY_JSPI, and only takes effect in calls that may suspend (see
+// mp_js_can_suspend() in main.c).
+#ifndef MICROPY_JSPI_VM_YIELD
+#define MICROPY_JSPI_VM_YIELD (0)
+#endif
+
+#if MICROPY_JSPI_VM_YIELD && !MICROPY_JSPI
+#error "MICROPY_JSPI_VM_YIELD requires MICROPY_JSPI"
+#endif
+
 #ifndef MICROPY_CONFIG_ROM_LEVEL
 #define MICROPY_CONFIG_ROM_LEVEL (MICROPY_CONFIG_ROM_LEVEL_EXTRA_FEATURES)
 #endif
@@ -93,6 +105,20 @@
         vm_hook_divisor = MICROPY_VM_HOOK_COUNT; \
         extern void mp_js_hook(void); \
         mp_js_hook(); \
+}
+#define MICROPY_VM_HOOK_LOOP MICROPY_VM_HOOK_POLL
+#define MICROPY_VM_HOOK_RETURN MICROPY_VM_HOOK_POLL
+#elif MICROPY_JSPI_VM_YIELD
+// Checking whether to yield reads the clock, which is a call out to
+// JS.  At a count of 10, as the JS hook above uses, that call cost
+// about 6% on a compute-bound benchmark; at this count the cost is
+// within measurement noise.
+#define MICROPY_VM_HOOK_COUNT (100)
+#define MICROPY_VM_HOOK_INIT static uint vm_hook_divisor = MICROPY_VM_HOOK_COUNT;
+#define MICROPY_VM_HOOK_POLL if (--vm_hook_divisor == 0) { \
+        vm_hook_divisor = MICROPY_VM_HOOK_COUNT; \
+        extern void mp_js_yield(void); \
+        mp_js_yield(); \
 }
 #define MICROPY_VM_HOOK_LOOP MICROPY_VM_HOOK_POLL
 #define MICROPY_VM_HOOK_RETURN MICROPY_VM_HOOK_POLL

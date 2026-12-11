@@ -1,0 +1,4 @@
+timer fired
+KeyboardInterrupt
+nested globals: __main__
+sync timer fired: False

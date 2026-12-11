@@ -111,6 +111,14 @@ void mp_js_suspension_end(void) {
     suspension_active = false;
 }
 
+#if MICROPY_JSPI_VM_YIELD
+// When the running call last started or yielded, in ms.  Reset by the
+// outermost mp_js_allow_suspend_begin(), so a call yields only once it
+// has run for MP_JS_YIELD_INTERVAL_MS.  Short calls never yield, which
+// keeps their ordering against other JS tasks unchanged.
+static double last_yield_ms = 0.0;
+#endif
+
 // Let jsffi.run_sync() suspend from the Python code about to run.  Only
 // call this from a function listed in JSPI_EXPORTS, and pass the
 // returned value to mp_js_allow_suspend_end() when that function
@@ -118,12 +126,74 @@ void mp_js_suspension_end(void) {
 bool mp_js_allow_suspend_begin(void) {
     bool prev = is_outer_call_promising;
     is_outer_call_promising = true;
+    #if MICROPY_JSPI_VM_YIELD
+    if (!prev) {
+        last_yield_ms = emscripten_get_now();
+    }
+    #endif
     return prev;
 }
 
 void mp_js_allow_suspend_end(bool prev) {
     is_outer_call_promising = prev;
 }
+
+#if MICROPY_JSPI_VM_YIELD
+
+// Longest time Python runs before yielding to the event loop.  Shorter
+// keeps timers, input and rendering more responsive; longer loses less
+// throughput to yielding.
+#define MP_JS_YIELD_INTERVAL_MS (16.0)
+
+// *FORMAT-OFF*
+
+// Suspend until the JS event loop has run its other pending tasks.
+// Under -sJSPI an EM_ASYNC_JS function is a WebAssembly.Suspending
+// import.  This awaits a MessageChannel message rather than using
+// emscripten_sleep(0), because browsers clamp nested setTimeout calls
+// to a minimum of 4ms, a large fraction of MP_JS_YIELD_INTERVAL_MS.
+EM_ASYNC_JS(void, js_yield, (void), {
+    await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+            channel.port1.close();
+            resolve();
+        };
+        channel.port2.postMessage(null);
+    });
+});
+// *FORMAT-ON*
+
+// Called periodically by the VM hook.  If the running call may suspend
+// and has run for MP_JS_YIELD_INTERVAL_MS since it started or last
+// yielded, give the JS event loop a turn and then carry on.
+//
+// While suspended, JS may call back into MicroPython.  Such a call
+// shares the VM state with the suspended frame, so globals and locals
+// are set to __main__ for the duration, as they would be at the top
+// level.  Otherwise the call would run in the namespace of whatever
+// module was executing, eg asyncio.core.  The suspension is also
+// marked active, so jsffi.run_sync() cannot suspend a second frame.
+void mp_js_yield(void) {
+    if (!mp_js_can_suspend()) {
+        return;
+    }
+    if (emscripten_get_now() - last_yield_ms < MP_JS_YIELD_INTERVAL_MS) {
+        return;
+    }
+    mp_obj_dict_t *globals = mp_globals_get();
+    mp_obj_dict_t *locals = mp_locals_get();
+    mp_globals_set(&MP_STATE_VM(dict_main));
+    mp_locals_set(&MP_STATE_VM(dict_main));
+    mp_js_suspension_begin();
+    js_yield();
+    mp_js_suspension_end();
+    mp_globals_set(globals);
+    mp_locals_set(locals);
+    last_yield_ms = emscripten_get_now();
+}
+
+#endif // MICROPY_JSPI_VM_YIELD
 
 #endif // MICROPY_JSPI
 
